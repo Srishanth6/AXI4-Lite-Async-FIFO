@@ -119,9 +119,9 @@ Functional coverage bins hit (`24/24`):
 
 ### Waveforms
 
-GTKWave captures from `results/axi4lite_cdc.vcd`.
+Waveforms drawn from the signal transitions in `results/axi4lite_cdc.vcd` (bus values shown in hex).
 
-AXI4-Lite writes into `TX_DATA`, the data crossing the TX async FIFO into `pclk`, the peripheral loopback, and the same words read back through the RX async FIFO. The Gray pointers `wgray`/`rq2_wgray` and `rgray`/`wq2_rgray` step one bit at a time.
+AXI4-Lite writes into `TX_DATA`, the data crossing the TX async FIFO into `pclk`, the peripheral loopback, and the same words read back through the RX async FIFO. The TX FIFO write pointer `tx_wgray` steps through Gray values (`0, 1, 3, 2, 6`), one bit at a time.
 
 ![AXI4-Lite write crossing the TX async FIFO and returning through the RX async FIFO](docs/images/cdc_waveform.png)
 
