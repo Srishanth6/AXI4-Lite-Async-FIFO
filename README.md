@@ -29,6 +29,8 @@ Built in Verilog-2001 (RTL) and verified with self-checking SystemVerilog testbe
                                             CDC boundary
 ```
 
+![Architecture block diagram](docs/images/architecture.png)
+
 ### RTL Modules (`rtl/`)
 - **`cdc_sync.v`** — Parameterized multi-stage (default 2-FF) synchronizer (`cdc_sync`) and async-assert / sync-deassert active-low reset synchronizer (`rst_sync`).
 - **`async_fifo.v`** — Parameterized dual-clock asynchronous FIFO (`DATA_WIDTH=32`, `ADDR_WIDTH=4`, depth 16) with binary and Gray-coded pointers, 2-FF pointer synchronization in both directions, registered `wfull`/`rempty` flags, first-word fall-through combinational `rdata`, and synchronized fill-level counts (`wlevel`, `rlevel`).
@@ -114,6 +116,19 @@ Functional coverage bins hit (`24/24`):
 ```powershell
 .\run.ps1 test
 ```
+
+### Waveforms
+
+GTKWave captures from `results/axi4lite_cdc.vcd`.
+
+AXI4-Lite writes into `TX_DATA`, the data crossing the TX async FIFO into `pclk`, the peripheral loopback, and the same words read back through the RX async FIFO. The Gray pointers `wgray`/`rq2_wgray` and `rgray`/`wq2_rgray` step one bit at a time.
+
+![AXI4-Lite write crossing the TX async FIFO and returning through the RX async FIFO](docs/images/cdc_waveform.png)
+
+TX FIFO filling to full (`tx_wfull = 1`). A further `TX_DATA` write is rejected with `bresp = 2` (`SLVERR`), and a read of an empty `RX_DATA` returns `rresp = 2`. `irq` asserts while an enabled interrupt is pending, and `soft_rst_active` shows the soft-reset pulse.
+
+![TX FIFO full, SLVERR responses, irq and soft reset](docs/images/fifo_full_empty_waveform.png)
+
 
 ### Viewing Waveforms
 Open `results/axi4lite_cdc.vcd` in GTKWave to inspect AXI4-Lite write/read handshakes, `BREADY`/`RREADY` stalls, Gray pointer synchronization, and TX/RX data crossing between `aclk` and `pclk`.
