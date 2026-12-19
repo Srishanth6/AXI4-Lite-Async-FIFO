@@ -1,0 +1,158 @@
+8. Printing statistics.
+
+=== $paramod$20e56080ec181dbbbeb5e96c6443f519667f1b2d\async_fifo ===
+
+   Number of wires:                625
+   Number of wire bits:           1315
+   Number of public wires:          48
+   Number of public wire bits:     738
+   Number of ports:                 12
+   Number of port bits:             82
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:               1173
+     $_ANDNOT_                      42
+     $_DFFE_PP_                    512
+     $_DFF_PN0_                     19
+     $_DFF_PN1_                      1
+     $_MUX_                        480
+     $_NAND_                         6
+     $_NOR_                          2
+     $_NOT_                         20
+     $_ORNOT_                        8
+     $_OR_                          27
+     $_XNOR_                        14
+     $_XOR_                         40
+     $paramod$2d1f5da734bda88c85121ae0bcafa174ce0747b6\cdc_sync      2
+
+=== $paramod$2d1f5da734bda88c85121ae0bcafa174ce0747b6\cdc_sync ===
+
+   Number of wires:                  6
+   Number of wire bits:             22
+   Number of public wires:           6
+   Number of public wire bits:      22
+   Number of ports:                  4
+   Number of port bits:             12
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:                 10
+     $_DFF_PN0_                     10
+
+=== $paramod$3a60f47c0d38c845717b76847acd7e2fa5ab0dff\cdc_sync ===
+
+   Number of wires:                  6
+   Number of wire bits:              6
+   Number of public wires:           6
+   Number of public wire bits:       6
+   Number of ports:                  4
+   Number of port bits:              4
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:                  2
+     $_DFF_PN0_                      2
+
+=== $paramod$dabc33672043c1bd8688d11910b01d4de28e1eae\axi4lite_slave ===
+
+   Number of wires:                 52
+   Number of wire bits:            286
+   Number of public wires:          40
+   Number of public wire bits:     274
+   Number of ports:                 28
+   Number of port bits:            188
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:                143
+     $_ANDNOT_                       4
+     $_AND_                          3
+     $_DFFE_PN0P_                   82
+     $_MUX_                         45
+     $_NOR_                          3
+     $_NOT_                          1
+     $_ORNOT_                        1
+     $_OR_                           4
+
+=== $paramod\rst_sync\STAGES=s32'00000000000000000000000000000010 ===
+
+   Number of wires:                  4
+   Number of wire bits:              5
+   Number of public wires:           4
+   Number of public wire bits:       5
+   Number of ports:                  3
+   Number of port bits:              3
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:                  2
+     $_DFF_PN0_                      2
+
+=== axi4lite_async_fifo_top ===
+
+   Number of wires:                367
+   Number of wire bits:            676
+   Number of public wires:          63
+   Number of public wire bits:     370
+   Number of ports:                 28
+   Number of port bits:            171
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:                395
+     $_ANDNOT_                     161
+     $_AND_                         11
+     $_DFFE_PN0P_                   37
+     $_DFFE_PN1P_                    1
+     $_DFF_PN0_                      3
+     $_MUX_                         12
+     $_NAND_                         7
+     $_NOR_                         12
+     $_NOT_                          5
+     $_ORNOT_                       73
+     $_OR_                          67
+     $paramod$20e56080ec181dbbbeb5e96c6443f519667f1b2d\async_fifo      2
+     $paramod$3a60f47c0d38c845717b76847acd7e2fa5ab0dff\cdc_sync      1
+     $paramod$dabc33672043c1bd8688d11910b01d4de28e1eae\axi4lite_slave      1
+     $paramod\rst_sync\STAGES=s32'00000000000000000000000000000010      2
+
+=== design hierarchy ===
+
+   axi4lite_async_fifo_top           1
+     $paramod$20e56080ec181dbbbeb5e96c6443f519667f1b2d\async_fifo      2
+       $paramod$2d1f5da734bda88c85121ae0bcafa174ce0747b6\cdc_sync      2
+     $paramod$3a60f47c0d38c845717b76847acd7e2fa5ab0dff\cdc_sync      1
+     $paramod$dabc33672043c1bd8688d11910b01d4de28e1eae\axi4lite_slave      1
+     $paramod\rst_sync\STAGES=s32'00000000000000000000000000000010      2
+
+   Number of wires:               1707
+   Number of wire bits:           3696
+   Number of public wires:         237
+   Number of public wire bits:    2224
+   Number of ports:                106
+   Number of port bits:            581
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:               2920
+     $_ANDNOT_                     249
+     $_AND_                         14
+     $_DFFE_PN0P_                  119
+     $_DFFE_PN1P_                    1
+     $_DFFE_PP_                   1024
+     $_DFF_PN0_                     87
+     $_DFF_PN1_                      2
+     $_MUX_                       1017
+     $_NAND_                        19
+     $_NOR_                         19
+     $_NOT_                         46
+     $_ORNOT_                       90
+     $_OR_                         125
+     $_XNOR_                        28
+     $_XOR_                         80
+
+Warnings: 1 unique messages, 3 total
+End of script. Logfile hash: 842286f77a, CPU: user 0.43s system 0.01s, MEM: 21.50 MB peak
+Yosys 0.52 (git sha1 fee39a3284c90249e1d9684cf6944ffbbcbb8f90)
+Time spent: 29% 1x abc (0 sec), 20% 24x opt_expr (0 sec), ...

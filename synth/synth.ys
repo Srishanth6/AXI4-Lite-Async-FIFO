@@ -1,0 +1,14 @@
+# synth.ys
+# Generic standard-cell synthesis check using Yosys.
+# Verifies clean RTL elaboration, cell/FF counts, and zero inferred latches.
+
+read_verilog rtl/cdc_sync.v
+read_verilog rtl/async_fifo.v
+read_verilog rtl/axi4lite_slave.v
+read_verilog rtl/axi4lite_async_fifo_top.v
+
+hierarchy -check -top axi4lite_async_fifo_top
+synth -top axi4lite_async_fifo_top
+
+opt -full
+stat
