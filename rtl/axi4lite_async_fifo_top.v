@@ -119,17 +119,60 @@ module axi4lite_async_fifo_top #(
     // Control, status, interrupt, and scratch registers (aclk domain)
     // -------------------------------------------------------------------------
     reg        ctrl_enable;
-    reg [1:0]  soft_rst_cnt;
+    reg        soft_req_lvl;
+    reg        soft_busy;
+    reg        soft_pending;
+    reg        soft_ack_lvl;
+    reg [1:0]  soft_pclk_hold;
     reg [3:0]  int_en;
     reg        tx_overflow;
     reg        rx_underflow;
     reg [31:0] scratch_reg;
 
-    wire soft_rst_active = (soft_rst_cnt != 2'd0);
+    wire soft_ack_sync;
+    wire soft_req_sync;
+    wire pclk_soft_rst;
+
+    // soft_rst_active stays high in the aclk domain until the level handshake
+    // has fully returned, so the request cannot be missed across clock ratios.
+    wire soft_rst_active = soft_busy;
+    wire soft_busy_pclk;
+    wire soft_req_pulse = reg_wr_en && (reg_wr_addr == ADDR_CTRL) &&
+                          reg_wr_strb[0] && reg_wr_data[1];
+
+    // Request level: aclk -> pclk. Reset only by the domain reset, not by soft reset.
+    cdc_sync #(.WIDTH(1), .STAGES(2)) u_sync_soft_req (
+        .clk   (pclk),
+        .rst_n (presetn),
+        .d     (soft_req_lvl),
+        .q     (soft_req_sync)
+    );
+
+    // Acknowledge level: pclk -> aclk.
+    cdc_sync #(.WIDTH(1), .STAGES(2)) u_sync_soft_ack (
+        .clk   (aclk),
+        .rst_n (aresetn),
+        .d     (soft_ack_lvl),
+        .q     (soft_ack_sync)
+    );
+
+    // Busy stays high until the acknowledge has returned low. Sync it into
+    // pclk so the peripheral cannot move FIFO data while the aclk side is
+    // still held in reset after the pclk side has been released.
+    cdc_sync #(.WIDTH(1), .STAGES(2)) u_sync_soft_busy (
+        .clk   (pclk),
+        .rst_n (presetn),
+        .d     (soft_busy),
+        .q     (soft_busy_pclk)
+    );
+
+    // Hold the pclk FIFO reset while the request is present, and until the
+    // local acknowledge has dropped after the request is released.
+    assign pclk_soft_rst = soft_req_sync | soft_ack_lvl;
 
     // Synchronized resets for both clock domains (async-assert, sync-deassert)
-    wire fifo_aclk_arst_n = aresetn & ~soft_rst_active;
-    wire fifo_pclk_arst_n = presetn & ~soft_rst_active;
+    wire fifo_aclk_arst_n = aresetn & ~soft_busy;
+    wire fifo_pclk_arst_n = presetn & ~pclk_soft_rst;
     wire fifo_aclk_rst_n;
     wire fifo_pclk_rst_n;
 
@@ -179,10 +222,10 @@ module axi4lite_async_fifo_top #(
     assign tx_winc = reg_wr_en && (reg_wr_addr == ADDR_TX_DATA) && !tx_wfull && !soft_rst_active;
     assign rx_rinc = reg_rd_en && (reg_rd_addr == ADDR_RX_DATA) && !rx_rempty && !soft_rst_active;
 
-    assign tx_valid = enable_pclk && !tx_rempty;
+    assign tx_valid = enable_pclk && !tx_rempty && !soft_busy_pclk;
     assign tx_rinc  = tx_valid && tx_ready;
 
-    assign rx_ready = enable_pclk && !rx_wfull;
+    assign rx_ready = enable_pclk && !rx_wfull && !soft_busy_pclk;
     assign rx_winc  = rx_valid && rx_ready;
 
     async_fifo #(
@@ -246,15 +289,41 @@ module axi4lite_async_fifo_top #(
     always @(posedge aclk or negedge aresetn) begin
         if (!aresetn) begin
             ctrl_enable  <= 1'b1;
-            soft_rst_cnt <= 2'd0;
+            soft_req_lvl <= 1'b0;
+            soft_busy    <= 1'b0;
+            soft_pending <= 1'b0;
             int_en       <= 4'b0000;
             tx_overflow  <= 1'b0;
             rx_underflow <= 1'b0;
             scratch_reg  <= 32'h0000_0000;
         end else begin
-            // Decrement soft-reset pulse counter
-            if (soft_rst_cnt != 2'd0)
-                soft_rst_cnt <= soft_rst_cnt - 2'd1;
+            // Four-phase level handshake.
+            // 1. aclk raises the request and holds the aclk FIFO reset.
+            // 2. pclk sees the request, resets its FIFO side, and raises ack.
+            // 3. aclk sees ack and drops the request, but keeps its reset.
+            // 4. pclk sees the request drop, releases its reset, and drops ack.
+            // 5. aclk sees ack low and only then releases its own reset.
+            if (!soft_busy) begin
+                if (soft_req_pulse) begin
+                    soft_req_lvl <= 1'b1;
+                    soft_busy    <= 1'b1;
+                end
+            end else if (soft_req_lvl) begin
+                if (soft_ack_sync)
+                    soft_req_lvl <= 1'b0;
+                if (soft_req_pulse)
+                    soft_pending <= 1'b1;
+            end else if (!soft_ack_sync) begin
+                if (soft_pending || soft_req_pulse) begin
+                    soft_req_lvl <= 1'b1;
+                    soft_busy    <= 1'b1;
+                    soft_pending <= 1'b0;
+                end else begin
+                    soft_busy <= 1'b0;
+                end
+            end else if (soft_req_pulse) begin
+                soft_pending <= 1'b1;
+            end
 
             // Sticky RX underflow on read from empty RX FIFO
             if (reg_rd_en && (reg_rd_addr == ADDR_RX_DATA) && (rx_rempty || soft_rst_active))
@@ -266,7 +335,6 @@ module axi4lite_async_fifo_top #(
                         if (reg_wr_strb[0]) begin
                             ctrl_enable <= reg_wr_data[0];
                             if (reg_wr_data[1]) begin
-                                soft_rst_cnt <= 2'd3;
                                 tx_overflow  <= 1'b0;
                                 rx_underflow <= 1'b0;
                             end
@@ -360,6 +428,28 @@ module axi4lite_async_fifo_top #(
                 reg_rd_err  = 1'b1;
             end
         endcase
+    end
+
+    // pclk side of the soft-reset handshake.
+    // While the synchronized request is high, keep the pclk FIFO reset
+    // asserted and raise the acknowledge after two pclk cycles so the
+    // reset synchronizer has time to clear the pointers. When the request
+    // drops, release the acknowledge; the reset stays asserted until then.
+    always @(posedge pclk or negedge presetn) begin
+        if (!presetn) begin
+            soft_ack_lvl   <= 1'b0;
+            soft_pclk_hold <= 2'd0;
+        end else if (soft_req_sync) begin
+            if (!soft_ack_lvl) begin
+                if (soft_pclk_hold == 2'd2)
+                    soft_ack_lvl <= 1'b1;
+                else
+                    soft_pclk_hold <= soft_pclk_hold + 2'd1;
+            end
+        end else begin
+            soft_ack_lvl   <= 1'b0;
+            soft_pclk_hold <= 2'd0;
+        end
     end
 
 endmodule
