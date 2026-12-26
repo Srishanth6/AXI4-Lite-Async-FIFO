@@ -376,6 +376,18 @@ module tb_axi4lite_sv_random;
     int cov_strb_full = 0, cov_strb_byte = 0, cov_strb_half = 0, cov_strb_zero = 0;
     int cov_soft = 0;
     int cov_ratio[3];
+    int cov_soft_fast_slow = 0;
+    int cov_soft_slow_fast = 0;
+    int cov_soft_full = 0;
+    int cov_soft_b2b = 0;
+    int cov_soft_stall = 0;
+    int cov_depth_osc = 0;
+    int cov_simul_full = 0;
+    int cov_simul_empty = 0;
+    int cov_wrap_2x = 0;
+    int cov_wrap_4x = 0;
+    int tx_wrap_count = 0;
+    int rx_wrap_count = 0;
 
     logic irq_d = 1'b0;
     always @(posedge aclk) begin
@@ -396,6 +408,26 @@ module tb_axi4lite_sv_random;
         end
     end
 
+
+    // Simultaneous TX write (aclk) and peripheral pop (pclk), tracked by time.
+    time tx_full_wr_time = 0;
+    time tx_empty_wr_time = 0;
+    time tx_pop_time = 0;
+    bit  tx_was_empty = 0;
+    int  b2b_seen = 0;
+    always @(posedge aclk) begin
+        if (dut.reg_wr_en && dut.reg_wr_addr == ADDR_TX_DATA && dut.tx_wfull)
+            tx_full_wr_time = $time;
+        if (dut.u_tx_fifo.w_en && dut.u_tx_fifo.wbin == dut.u_tx_fifo.wq2_rbin)
+            tx_empty_wr_time = $time;
+        if (dut.soft_req_pulse && dut.soft_busy)
+            b2b_seen++;
+    end
+    always @(posedge pclk) begin
+        if (dut.u_tx_fifo.r_en)
+            tx_pop_time = $time;
+    end
+
     // Wraparound: pointer crosses the end of the memory and comes back to 0.
     logic [4:0] tx_wbin_d = '0;
     logic [4:0] rx_wbin_d = '0;
@@ -403,13 +435,21 @@ module tb_axi4lite_sv_random;
         tx_wbin_d <= dut.u_tx_fifo.wbin;
         if (tx_wbin_d[3:0] == 4'hF && dut.u_tx_fifo.wbin[3:0] == 4'h0 &&
             tx_wbin_d != dut.u_tx_fifo.wbin)
-            cov_tx_wrap++;
+            begin
+                cov_tx_wrap++;
+                tx_wrap_count++;
+                if (tx_wrap_count >= 2) cov_wrap_2x++;
+                if (tx_wrap_count >= 4) cov_wrap_4x++;
+            end
     end
     always @(posedge pclk) begin
         rx_wbin_d <= dut.u_rx_fifo.wbin;
         if (rx_wbin_d[3:0] == 4'hF && dut.u_rx_fifo.wbin[3:0] == 4'h0 &&
             rx_wbin_d != dut.u_rx_fifo.wbin)
-            cov_rx_wrap++;
+            begin
+                cov_rx_wrap++;
+                rx_wrap_count++;
+            end
     end
 
     // ------------------------------------------------------------------
@@ -931,6 +971,232 @@ module tb_axi4lite_sv_random;
         do_read(ADDR_SCRATCH, 0);
     endtask
 
+
+    task automatic wait_soft_done();
+        int n;
+        n = 0;
+        while (dut.soft_rst_active && n < 400) begin
+            @(posedge aclk);
+            n++;
+        end
+        check(!dut.soft_rst_active, "soft-reset handshake completed");
+        wait_settle();
+    endtask
+
+    task automatic check_fifos_empty(input string tag);
+        logic [31:0] st;
+        logic [1:0] resp;
+        do_read(ADDR_STATUS, 0);
+        // do_read already checks the response. Read STATUS directly for flags.
+        axi_read(ADDR_STATUS, 0, st, resp);
+        check(resp === RESP_OKAY, {tag, ": STATUS read OKAY"});
+        check(st[0] === 1'b0, {tag, ": TX_FULL clear"});
+        check(st[1] === 1'b1, {tag, ": TX_EMPTY set"});
+        check(st[3] === 1'b1, {tag, ": RX_EMPTY set"});
+        check(dut.u_tx_fifo.wbin === '0 && dut.u_tx_fifo.rbin === '0,
+              {tag, ": TX pointers cleared"});
+        check(dut.u_rx_fifo.wbin === '0 && dut.u_rx_fifo.rbin === '0,
+              {tag, ": RX pointers cleared"});
+    endtask
+
+    task automatic fill_tx(input int n, input logic [31:0] base);
+        int i;
+        for (i = 0; i < n; i++)
+            do_write(ADDR_TX_DATA, base + i, 4'hF, i % 3, 1, 0, 1'b0);
+    endtask
+
+    task automatic drain_tx(input int n);
+        int i;
+        for (i = 0; i < n; i++)
+            periph_pop();
+    endtask
+
+    task automatic fill_rx(input int n, input logic [31:0] base);
+        int i;
+        for (i = 0; i < n; i++)
+            periph_push(base + i);
+    endtask
+
+    task automatic soft_reset_now();
+        do_write(ADDR_CTRL, 32'h3, 4'hF, 0, 1, 0, 1'b0);
+        wait_soft_done();
+    endtask
+
+    task automatic corner_cases();
+        logic [31:0] st, rd;
+        logic [1:0] resp;
+        int i;
+        int wraps_before;
+
+        loopback_en = 1'b0;
+        dir_tx_ready = 1'b0;
+        dir_rx_valid = 1'b0;
+
+        $display("--- corner: soft reset, fast aclk / slow pclk, FIFOs full ---");
+        aclk_half = 5.0;    // 100 MHz
+        pclk_half = 40.0;   // 12.5 MHz, 8:1
+        fill_tx(FIFO_DEPTH, 32'h8100_0000);
+        fill_rx(FIFO_DEPTH, 32'h8200_0000);
+        wait_settle();
+        axi_read(ADDR_STATUS, 0, st, resp);
+        check(st[0] === 1'b1, "TX full before 8:1 soft reset");
+        soft_reset_now();
+        check_fifos_empty("soft 8:1");
+        cov_soft_fast_slow++;
+        cov_soft_full++;
+        // no stale data: one fresh word through TX and RX
+        do_write(ADDR_TX_DATA, 32'hA5A5_0001, 4'hF, 0, 1, 0, 1'b0);
+        periph_pop();
+        periph_push(32'h5A5A_0001);
+        wait_settle();
+        do_read(ADDR_RX_DATA, 0);
+
+        $display("--- corner: soft reset, slow aclk / fast pclk, FIFOs full ---");
+        aclk_half = 35.0;   // ~14.3 MHz
+        pclk_half = 5.0;    // 100 MHz, 1:7
+        fill_tx(FIFO_DEPTH, 32'h8300_0000);
+        fill_rx(FIFO_DEPTH, 32'h8400_0000);
+        wait_settle();
+        soft_reset_now();
+        check_fifos_empty("soft 1:7");
+        cov_soft_slow_fast++;
+        do_write(ADDR_TX_DATA, 32'hA5A5_0002, 4'hF, 1, 2, 0, 1'b0);
+        periph_pop();
+        periph_push(32'h5A5A_0002);
+        wait_settle();
+        do_read(ADDR_RX_DATA, 0);
+
+        $display("--- corner: back-to-back soft resets ---");
+        aclk_half = 5.0;
+        pclk_half = 40.0;
+        fill_tx(8, 32'h8500_0000);
+        do_write(ADDR_CTRL, 32'h3, 4'hF, 0, 1, 0, 1'b0);
+        do_write(ADDR_CTRL, 32'h3, 4'hF, 1, 1, 0, 1'b0);
+        wait_soft_done();
+        wait_settle();
+        check_fifos_empty("back-to-back soft reset");
+        check(b2b_seen > 0, "second soft reset arrived while the first was still busy");
+        cov_soft_b2b++;
+
+        $display("--- corner: soft reset while read response is stalled ---");
+        aclk_half = 5.0;
+        pclk_half = 5.0;
+        fill_tx(4, 32'h8600_0000);
+        // Start a read and hold RREADY low.
+        @(negedge aclk);
+        s_axi_araddr  = ADDR_SCRATCH;
+        s_axi_arvalid = 1'b1;
+        s_axi_rready  = 1'b0;
+        @(posedge aclk);
+        while (!s_axi_arready) @(posedge aclk);
+        @(negedge aclk);
+        s_axi_arvalid = 1'b0;
+        while (!s_axi_rvalid) @(posedge aclk);
+        // Issue soft reset while RVALID is stalled.
+        do_write(ADDR_CTRL, 32'h3, 4'hF, 0, 1, 0, 1'b0);
+        @(negedge aclk);
+        s_axi_rready = 1'b1;
+        @(posedge aclk);
+        @(negedge aclk);
+        s_axi_rready = 1'b0;
+        rd_count++;
+        wait_soft_done();
+        check_fifos_empty("soft reset during R stall");
+        cov_soft_stall++;
+
+        $display("--- corner: DEPTH-1 / DEPTH oscillation ---");
+        dir_tx_ready = 1'b0;
+        fill_tx(FIFO_DEPTH-1, 32'h8700_0000);
+        wait_settle();
+        axi_read(ADDR_STATUS, 0, st, resp);
+        check(st[0] === 1'b0, "TX not full at DEPTH-1");
+        do_write(ADDR_TX_DATA, 32'h8700_00FF, 4'hF, 0, 1, 0, 1'b0);
+        wait_settle();
+        axi_read(ADDR_STATUS, 0, st, resp);
+        check(st[0] === 1'b1, "TX full at DEPTH");
+        periph_pop();
+        wait_settle();
+        axi_read(ADDR_STATUS, 0, st, resp);
+        check(st[0] === 1'b0, "TX not full after DEPTH -> DEPTH-1");
+        do_write(ADDR_TX_DATA, 32'h8700_00EE, 4'hF, 2, 1, 0, 1'b0);
+        wait_settle();
+        axi_read(ADDR_STATUS, 0, st, resp);
+        check(st[0] === 1'b1, "TX full again after DEPTH-1 -> DEPTH");
+        cov_depth_osc++;
+        drain_tx(FIFO_DEPTH);
+        wait_settle();
+
+        $display("--- corner: simultaneous write and read at full ---");
+        fill_tx(FIFO_DEPTH, 32'h8800_0000);
+        wait_settle();
+        // Hold the peripheral idle until the AXI write is on the bus, then
+        // pop while that write is being accepted.
+        dir_tx_ready = 1'b0;
+        fork
+            do_write(ADDR_TX_DATA, 32'h8800_00AA, 4'hF, 0, 1, 0, 1'b0);
+            begin
+                wait (s_axi_awvalid && s_axi_wvalid);
+                @(negedge pclk);
+                dir_tx_ready = 1'b1;
+                @(posedge pclk);
+                while (!tx_valid) @(posedge pclk);
+                @(negedge pclk);
+                dir_tx_ready = 1'b0;
+            end
+        join
+        wait_settle();
+        check(tx_full_wr_time != 0 && tx_pop_time >= tx_full_wr_time &&
+              (tx_pop_time - tx_full_wr_time) <= 20_000,
+              "write attempt and peripheral pop overlapped at TX full");
+        cov_simul_full++;
+        // Drain whatever remains.
+        axi_read(ADDR_FIFO_LEVEL, 0, st, resp);
+        drain_tx(int'(st[4:0]));
+        wait_settle();
+
+        $display("--- corner: simultaneous write and read at empty ---");
+        axi_read(ADDR_STATUS, 0, st, resp);
+        check(st[1] === 1'b1, "TX empty before simultaneous empty access");
+        // Peripheral is already ready, so it pops as soon as the write lands.
+        @(negedge pclk);
+        dir_tx_ready = 1'b1;
+        do_write(ADDR_TX_DATA, 32'h8900_0001, 4'hF, 0, 1, 0, 1'b0);
+        repeat (8) @(posedge pclk);
+        @(negedge pclk);
+        dir_tx_ready = 1'b0;
+        wait_settle();
+        check(tx_empty_wr_time != 0 && tx_pop_time >= tx_empty_wr_time &&
+              (tx_pop_time - tx_empty_wr_time) <= 80_000,
+              "write into empty TX FIFO was followed by a peripheral pop");
+        cov_simul_empty++;
+        axi_read(ADDR_STATUS, 0, st, resp);
+        if (st[1] === 1'b0)
+            periph_pop();
+        wait_settle();
+
+        $display("--- corner: pointer wrap across 2*DEPTH and 4*DEPTH ---");
+        wraps_before = tx_wrap_count;
+        for (i = 0; i < 4*FIFO_DEPTH; i++) begin
+            do_write(ADDR_TX_DATA, 32'h8A00_0000 + i, 4'hF, i % 3, 1, 0, 1'b0);
+            periph_pop();
+        end
+        wait_settle();
+        check(tx_wrap_count - wraps_before >= 2, "TX pointer wrapped at least twice");
+        check(tx_wrap_count - wraps_before >= 4, "TX pointer wrapped at least four times");
+
+        wraps_before = rx_wrap_count;
+        for (i = 0; i < 4*FIFO_DEPTH; i++) begin
+            periph_push(32'h8B00_0000 + i);
+            wait_settle();
+            do_read(ADDR_RX_DATA, 0);
+        end
+        check(rx_wrap_count - wraps_before >= 2, "RX pointer wrapped at least twice");
+
+        // restore default clocks
+        aclk_half = 5.0;
+        pclk_half = 13.5;
+    endtask
+
     task automatic random_phase(input int ratio_id, input int n_txn);
         static axi_txn t = new();
         int i;
@@ -1163,8 +1429,12 @@ module tb_axi4lite_sv_random;
                    bin(cov_irq_set) + bin(cov_irq_clr) + bin(cov_w1c) +
                    bin(cov_strb_full) + bin(cov_strb_byte) + bin(cov_strb_half) + bin(cov_strb_zero) +
                    bin(cov_soft) +
-                   bin(cov_ratio[0]) + bin(cov_ratio[1]) + bin(cov_ratio[2]);
-        bins_total = 28;
+                   bin(cov_ratio[0]) + bin(cov_ratio[1]) + bin(cov_ratio[2]) +
+                   bin(cov_soft_fast_slow) + bin(cov_soft_slow_fast) + bin(cov_soft_full) +
+                   bin(cov_soft_b2b) + bin(cov_soft_stall) + bin(cov_depth_osc) +
+                   bin(cov_simul_full) + bin(cov_simul_empty) +
+                   bin(cov_wrap_2x) + bin(cov_wrap_4x);
+        bins_total = 38;
 
         sva_live = bin(u_sva.hit_aw_stall) + bin(u_sva.hit_w_stall) + bin(u_sva.hit_b_stall) +
                    bin(u_sva.hit_ar_stall) + bin(u_sva.hit_r_stall) + bin(u_sva.hit_reset) +
@@ -1202,6 +1472,10 @@ module tb_axi4lite_sv_random;
                  cov_strb_full, cov_strb_byte, cov_strb_half, cov_strb_zero);
         $display("  clock ratio: fast_to_slow=%0d slow_to_fast=%0d same=%0d",
                  cov_ratio[0], cov_ratio[1], cov_ratio[2]);
+        $display("  corners    : soft_8to1=%0d soft_1to7=%0d soft_full=%0d soft_b2b=%0d soft_stall=%0d",
+                 cov_soft_fast_slow, cov_soft_slow_fast, cov_soft_full, cov_soft_b2b, cov_soft_stall);
+        $display("  boundary   : depth_osc=%0d simul_full=%0d simul_empty=%0d wrap_2x=%0d wrap_4x=%0d",
+                 cov_depth_osc, cov_simul_full, cov_simul_empty, cov_wrap_2x, cov_wrap_4x);
         $display("-----------------------------------------");
         $display("TRAFFIC: %0d writes, %0d reads, TX accepted=%0d popped=%0d, RX pushed=%0d popped=%0d",
                  wr_count, rd_count, tx_accepted, tx_popped, rx_pushed, rx_popped);
@@ -1225,7 +1499,8 @@ module tb_axi4lite_sv_random;
         if ($value$plusargs("seed=%d", seed)) ;
         void'($urandom(seed));
 
-        if (!$test$plusargs("fault_aw_addr") && !$test$plusargs("fault_w_drop")) begin
+        // Waveform dump is optional so a multi-seed regression can run in parallel.
+        if ($test$plusargs("dump") && !$test$plusargs("fault_aw_addr") && !$test$plusargs("fault_w_drop")) begin
             $dumpfile("results/axi4lite_sv_random.vcd");
             $dumpvars(0, tb_axi4lite_sv_random);
         end
@@ -1237,6 +1512,7 @@ module tb_axi4lite_sv_random;
 
         directed_fifo_and_irq();
         aw_while_b_pending();
+        corner_cases();
         stall_w_and_ar();
 
         random_phase(0, 400);
