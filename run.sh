@@ -40,31 +40,105 @@ run_test() {
 }
 
 run_sv() {
-    echo "=== [TEST] Verilator: tb_axi4lite_sv_random (SVA + constrained-random) ==="
-    verilator --binary --assert --timing --trace --top-module tb_axi4lite_sv_random \
+    echo "=== [TEST] Verilator: tb_axi4lite_sv_random (SVA + constrained-random, multi-seed) ==="
+    if ! verilator --binary --assert --timing --top-module tb_axi4lite_sv_random \
         -Mdir sim/obj_sv_random \
-        "${RTL_FILES[@]}" sv_verif/axi4lite_sva_checker.sv sv_verif/tb_axi4lite_sv_random.sv
-    ./sim/obj_sv_random/Vtb_axi4lite_sv_random +seed=1
+        "${RTL_FILES[@]}" sv_verif/axi4lite_sva_checker.sv sv_verif/tb_axi4lite_sv_random.sv \
+        > sim/sv_build.log 2>&1; then
+        cat sim/sv_build.log
+        exit 1
+    fi
 
+    local seeds="${SV_SEEDS:-1 2 3 4 5 6 7 8 9 10}"
+    local seed
+    mkdir -p sim/seeds
+
+    # Seeds are independent, so run them together and report them in order.
+    for seed in $seeds; do
+        ./sim/obj_sv_random/Vtb_axi4lite_sv_random +seed="$seed" > "sim/seeds/seed_${seed}.log" 2>&1 &
+    done
+
+    ( set +e; ./sim/obj_sv_random/Vtb_axi4lite_sv_random +fault_aw_addr > sim/fault_aw.log 2>&1; echo $? > sim/fault_aw.status ) &
+    ( set +e; ./sim/obj_sv_random/Vtb_axi4lite_sv_random +fault_w_drop > sim/fault_w.log 2>&1; echo $? > sim/fault_w.status ) &
+    wait
+
+    local failed=0
+    local seeds_run=0
+    local seeds_passed=0
+    local total_passed=0
+    local total_failed=0
+    local min_bins=38
+    local min_groups=13
+
+    echo
+    echo "Per-seed results:"
+    for seed in $seeds; do
+        local log="sim/seeds/seed_${seed}.log"
+        seeds_run=$((seeds_run + 1))
+        local summary
+        summary=$(grep "tb_axi4lite_sv_random SUMMARY" "$log" || true)
+        local passed failed_n bins groups
+        passed=$(sed -n 's/.*SUMMARY: \([0-9][0-9]*\) passed, \([0-9][0-9]*\) failed.*/\1/p' "$log" | tail -1)
+        failed_n=$(sed -n 's/.*SUMMARY: \([0-9][0-9]*\) passed, \([0-9][0-9]*\) failed.*/\2/p' "$log" | tail -1)
+        bins=$(sed -n 's/.*FUNCTIONAL COVERAGE REPORT (\([0-9][0-9]*\)\/\([0-9][0-9]*\) bins hit).*/\1\/\2/p' "$log" | tail -1)
+        groups=$(sed -n 's/.*assertion groups exercised: \([0-9][0-9]*\)\/\([0-9][0-9]*\).*/\1\/\2/p' "$log" | tail -1)
+        passed=${passed:-0}
+        failed_n=${failed_n:-1}
+        total_passed=$((total_passed + passed))
+        total_failed=$((total_failed + failed_n))
+        if [ "$failed_n" -eq 0 ] && [ "$bins" = "38/38" ] && [ "$groups" = "13/13" ] && grep -q "SUMMARY" "$log"; then
+            seeds_passed=$((seeds_passed + 1))
+            printf "  seed %-3s PASS  %5s passed, %s failed, coverage %s, assertions %s\n" "$seed" "$passed" "$failed_n" "$bins" "$groups"
+        else
+            failed=1
+            printf "  seed %-3s FAIL  %5s passed, %s failed, coverage %s, assertions %s\n" "$seed" "$passed" "$failed_n" "${bins:-?}" "${groups:-?}"
+            tail -20 "$log"
+        fi
+    done
+
+    echo
+    echo "Coverage and assertion detail from seed 1:"
+    sed -n '/SVA CHECKER HIT COUNTS/,/TRAFFIC/p' sim/seeds/seed_1.log | sed '$d'
+
+    echo
     echo "=== [TEST] Negative check: AWADDR change while stalled ==="
-    if ./sim/obj_sv_random/Vtb_axi4lite_sv_random +fault_aw_addr > sim/fault_aw.log 2>&1; then
+    if [ "$(cat sim/fault_aw.status)" -eq 0 ]; then
         echo "ERROR: AWADDR fault was not caught"
         cat sim/fault_aw.log
-        exit 1
+        failed=1
+    elif grep -q "a_awaddr_stable" sim/fault_aw.log; then
+        echo "Caught as expected:"
+        grep "Assertion failed" sim/fault_aw.log
+    else
+        echo "ERROR: AWADDR fault did not hit a_awaddr_stable"
+        cat sim/fault_aw.log
+        failed=1
     fi
-    grep -q "a_awaddr_stable" sim/fault_aw.log
-    echo "Caught as expected:"
-    grep "Assertion failed" sim/fault_aw.log
 
     echo "=== [TEST] Negative check: WVALID drop while stalled ==="
-    if ./sim/obj_sv_random/Vtb_axi4lite_sv_random +fault_w_drop > sim/fault_w.log 2>&1; then
+    if [ "$(cat sim/fault_w.status)" -eq 0 ]; then
         echo "ERROR: WVALID fault was not caught"
         cat sim/fault_w.log
+        failed=1
+    elif grep -q "a_wvalid_stable" sim/fault_w.log; then
+        echo "Caught as expected:"
+        grep "Assertion failed" sim/fault_w.log
+    else
+        echo "ERROR: WVALID fault did not hit a_wvalid_stable"
+        cat sim/fault_w.log
+        failed=1
+    fi
+
+    echo
+    echo "-----------------------------------------"
+    echo "MULTI-SEED REGRESSION: ${seeds_passed}/${seeds_run} seeds passed"
+    echo "Aggregate checks: ${total_passed} passed, ${total_failed} failed"
+    echo "-----------------------------------------"
+    if [ "$failed" -ne 0 ] || [ "$seeds_passed" -ne "$seeds_run" ]; then
+        echo "SV regression FAILED"
         exit 1
     fi
-    grep -q "a_wvalid_stable" sim/fault_w.log
-    echo "Caught as expected:"
-    grep "Assertion failed" sim/fault_w.log
+    echo "SV regression PASSED"
 }
 
 run_synth() {
