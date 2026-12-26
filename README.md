@@ -101,6 +101,78 @@ Functional coverage bins hit (`24/24`):
 
 ---
 
+
+---
+
+## SystemVerilog SVA and Constrained-Random Verification
+
+The original Verilog-2001 RTL and the two existing testbenches are unchanged. A separate verification layer lives in `sv_verif/` and runs under **Verilator 5.055** with `--assert --timing`.
+
+- **`sv_verif/axi4lite_sva_checker.sv`** — assertion checker instantiated by the new testbench. It checks:
+  - `AWVALID`/`AWADDR`, `WVALID`/`WDATA`/`WSTRB`, `BVALID`/`BRESP`, `ARVALID`/`ARADDR`, and `RVALID`/`RDATA`/`RRESP` stay stable while `VALID` is high and `READY` is low
+  - `BVALID` and `RVALID` are low while `aresetn` is low
+  - `BRESP` and `RRESP` are only `OKAY` (`2'b00`) or `SLVERR` (`2'b10`)
+  - no write into a full TX or RX FIFO, and no read from an empty TX or RX FIFO
+  - AXI handshake outputs and `irq` are not X after reset
+- **`sv_verif/tb_axi4lite_sv_random.sv`** — constrained-random testbench. An `axi_txn` class uses `rand` fields and constraints for read/write choice, address, data, `WSTRB`, AW/W order and skew, `BREADY`/`RREADY` delay, and idle gaps. A scoreboard checks write responses, read responses, `SCRATCH`, `VERSION`, `INT_EN`, `CTRL.ENABLE`, sticky `STATUS` error bits, and the order of words leaving the TX FIFO and read back from the RX FIFO.
+
+### Measured results (`./run.sh sv`, seed 1)
+
+| Check | Result |
+| ----- | ------ |
+| `tb_axi4lite_sv_random` scoreboard | **1833 passed, 0 failed** |
+| SVA checker failures | **0** |
+| Assertion groups exercised | **13 / 13** |
+| Functional coverage | **28 / 28 bins** |
+| Traffic | 808 writes, 510 reads |
+| Random transactions | 400 at each of 3 clock ratios (100 MHz / ~37 MHz, 40 MHz / ~114 MHz, 100 MHz / 100 MHz) |
+
+Assertion hit counts (cycles in which that check was exercised):
+
+| Check group | Hits |
+| ----------- | ---- |
+| AW stall | 6 |
+| W stall | 4 |
+| B stall | 2227 |
+| AR stall | 4 |
+| R stall | 1414 |
+| Reset entries | 1 |
+| BRESP legal | 3035 |
+| RRESP legal | 1924 |
+| TX full | 2882 |
+| TX empty | 1101 |
+| RX full | 13247 |
+| RX empty | 1103 |
+| Known outputs | 11527 |
+
+Negative runs confirm the checker is live:
+
+- `+fault_aw_addr` changes `AWADDR` while `AWVALID` waits for `AWREADY`. The run stops on `a_awaddr_stable`.
+- `+fault_w_drop` drops `WVALID` while `WVALID` waits for `WREADY`. The run stops on `a_wvalid_stable`.
+
+Functional coverage bins hit (`28/28`): simultaneous AW+W, AW before W, W before AW, BREADY stall, RREADY stall, AW held while B is pending, TX full, TX empty, RX full, RX empty, TX wraparound, RX wraparound, soft reset, unmapped write `SLVERR`, unmapped read `SLVERR`, RO/WO `SLVERR`, TX overflow, RX underflow, IRQ set, IRQ clear, W1C, `WSTRB` full/byte/half/zero, and the three clock ratios.
+
+Lint:
+
+- RTL `verilator --lint-only -Wall` with Verilator 5.032: **0 warnings**.
+- RTL + `sv_verif/` with Verilator 5.055 `-Wall -Wno-SYNCASYNCNET`: **0 warnings**. The two `SYNCASYNCNET` messages come from the existing reset synchronizer in `rtl/cdc_sync.v` when it is linted together with the testbench, and Verilator 5.055 also reports them on the RTL alone. Verilator 5.032 does not.
+
+Yosys on this machine is 0.70 and reports **2830** cells and **0** latches for the unchanged RTL. The checked-in `results/yosys_stat.txt` is the earlier Yosys 0.52 report (**2920** cells, **0** latches) and was left as committed.
+
+### How to run the SystemVerilog suite
+
+```bash
+./run.sh sv    # Verilator 5.055: SVA checker + constrained-random testbench + two negative checks
+```
+
+Terminal output of `./run.sh sv`: scoreboard 1833 passed, 0 failed, 13/13 assertion groups exercised, 28/28 coverage bins, and both injected protocol violations caught.
+
+![Terminal output of ./run.sh sv](docs/images/sv_random_terminal.png)
+
+GTKWave capture of `results/axi4lite_sv_random.vcd` during randomized traffic. `AWVALID` and `WVALID` arrive with different skew, and `BREADY`/`RREADY` stay low while the corresponding response is valid.
+
+![GTKWave: randomized AXI4-Lite AW/W skew and BREADY/RREADY backpressure](docs/images/sv_random_waveform.png)
+
 ## How to Run
 
 ### Linux / WSL (Icarus Verilog + Verilator + Yosys)
@@ -108,6 +180,7 @@ Functional coverage bins hit (`24/24`):
 ./run.sh all     # Run Verilator lint, Icarus & Verilator tests, and Yosys synthesis
 ./run.sh lint    # Verilator --lint-only -Wall
 ./run.sh test    # Both testbenches (generates results/axi4lite_cdc.vcd)
+./run.sh sv      # SystemVerilog SVA checker and constrained-random testbench
 ./run.sh synth   # Yosys synthesis + zero-latch check
 ```
 
