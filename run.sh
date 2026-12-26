@@ -39,6 +39,34 @@ run_test() {
     fi
 }
 
+run_sv() {
+    echo "=== [TEST] Verilator: tb_axi4lite_sv_random (SVA + constrained-random) ==="
+    verilator --binary --assert --timing --trace --top-module tb_axi4lite_sv_random \
+        -Mdir sim/obj_sv_random \
+        "${RTL_FILES[@]}" sv_verif/axi4lite_sva_checker.sv sv_verif/tb_axi4lite_sv_random.sv
+    ./sim/obj_sv_random/Vtb_axi4lite_sv_random +seed=1
+
+    echo "=== [TEST] Negative check: AWADDR change while stalled ==="
+    if ./sim/obj_sv_random/Vtb_axi4lite_sv_random +fault_aw_addr > sim/fault_aw.log 2>&1; then
+        echo "ERROR: AWADDR fault was not caught"
+        cat sim/fault_aw.log
+        exit 1
+    fi
+    grep -q "a_awaddr_stable" sim/fault_aw.log
+    echo "Caught as expected:"
+    grep "Assertion failed" sim/fault_aw.log
+
+    echo "=== [TEST] Negative check: WVALID drop while stalled ==="
+    if ./sim/obj_sv_random/Vtb_axi4lite_sv_random +fault_w_drop > sim/fault_w.log 2>&1; then
+        echo "ERROR: WVALID fault was not caught"
+        cat sim/fault_w.log
+        exit 1
+    fi
+    grep -q "a_wvalid_stable" sim/fault_w.log
+    echo "Caught as expected:"
+    grep "Assertion failed" sim/fault_w.log
+}
+
 run_synth() {
     echo "=== [SYNTH] Yosys generic standard-cell synthesis ==="
     yosys -q -l sim/yosys.log -s synth/synth.ys
@@ -54,6 +82,7 @@ CMD="${1:-all}"
 case "$CMD" in
     lint)  run_lint ;;
     test)  run_test ;;
+    sv)    run_sv ;;
     synth) run_synth ;;
     all)
         run_lint
@@ -61,7 +90,7 @@ case "$CMD" in
         run_synth
         ;;
     *)
-        echo "Usage: ./run.sh [lint|test|synth|all]"
+        echo "Usage: ./run.sh [lint|test|sv|synth|all]"
         exit 1
         ;;
 esac
