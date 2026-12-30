@@ -202,6 +202,13 @@ GTKWave capture of `results/axi4lite_sv_random.vcd` during randomized traffic. `
 
 ![GTKWave: randomized AXI4-Lite AW/W skew and BREADY/RREADY backpressure](docs/images/sv_random_waveform.png)
 
+## Used by the NOVA-8 mini-SoC
+
+This peripheral is also connected to my NOVA-8 CPU in the
+[NOVA-8-CPU](https://github.com/Srishanth6/NOVA-8-CPU) repo, under [`soc/`](https://github.com/Srishanth6/NOVA-8-CPU/tree/main/soc).
+NOVA-8 reaches the CSRs and the TX/RX FIFOs through an 8-bit MMIO to AXI4-Lite master bridge,
+and the copy of the RTL there matches commit `f19e25f`, including the full-word `WSTRB` rule for `TX_DATA`.
+
 ## How to Run
 
 ### Linux / WSL (Icarus Verilog + Verilator + Yosys)
