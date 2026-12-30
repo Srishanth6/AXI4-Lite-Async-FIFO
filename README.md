@@ -49,7 +49,7 @@ All registers are 32-bit word-aligned byte offsets in the `aclk` domain. Unmappe
 | `0x08` | `FIFO_LEVEL` | RO | `0x0000_0000` | `[4:0]` `TX_LEVEL` (0–16, `aclk` domain), `[20:16]` `RX_LEVEL` (0–16, `aclk` domain) |
 | `0x0C` | `INT_EN` | RW | `0x0000_0000` | `[0]` `RX_NOT_EMPTY_IE`, `[1]` `TX_EMPTY_IE`, `[2]` `TX_OVERFLOW_IE`, `[3]` `RX_UNDERFLOW_IE` |
 | `0x10` | `INT_STATUS` | RO | `0x0000_0002` | Raw pending bits matching `INT_EN` (`irq = |(INT_STATUS & INT_EN)`) |
-| `0x14` | `TX_DATA` | WO | `0x0000_0000` | Push 32-bit word into TX FIFO; write when full returns `SLVERR` and sets `TX_OVERFLOW`; read returns `SLVERR` |
+| `0x14` | `TX_DATA` | WO | `0x0000_0000` | Push one 32-bit word into the TX FIFO. The write must be a full word (`WSTRB == 4'b1111`); a partial `WSTRB` returns `SLVERR` and does not push or set `TX_OVERFLOW`. A full-word write when the FIFO is full returns `SLVERR` and sets `TX_OVERFLOW`. Read returns `SLVERR` |
 | `0x18` | `RX_DATA` | RO | `0x0000_0000` | Pop 32-bit word from RX FIFO; read when empty returns `SLVERR` and sets `RX_UNDERFLOW`; write returns `SLVERR` |
 | `0x1C` | `SCRATCH` | RW | `0x0000_0000` | 32-bit RW register with full `WSTRB[3:0]` byte-enable support |
 | `0x20` | `VERSION` | RO | `0x0001_0000` | IP version `v1.0`; write returns `SLVERR` |
@@ -66,6 +66,7 @@ All registers are 32-bit word-aligned byte offsets in the `aclk` domain. Unmappe
   3. The acknowledge crosses back into `aclk` through a 2-FF synchronizer. `aclk` then drops the request, but keeps its own FIFO reset asserted.
   4. `pclk` sees the request drop, releases its FIFO reset, and drops the acknowledge.
   5. `aclk` sees the acknowledge return low and only then releases its FIFO reset and clears the busy bit.
+- **Gray-pointer timing constraints:** [`constraints/gray_pointer_cdc.xdc`](constraints/gray_pointer_cdc.xdc) is a Vivado XDC fragment for the four Gray-pointer crossings (`u_tx_fifo` and `u_rx_fifo`, `wgray` into `u_sync_w2r` and `rgray` into `u_sync_r2w`). It applies `set_max_delay -datapath_only` and `set_bus_skew` from each source Gray-pointer register to the first synchronizer stage, bounded by 80% of the receiving clock period, instead of a broad asynchronous clock-group false path. It expects the clocks to be created as `aclk` and `pclk`, and it stops with an error if a pin pattern matches nothing. It has not been run through Vivado in this repository.
 - The handshake synchronizers are reset only by `aresetn` / `presetn`, not by the soft reset, so the request and acknowledge levels are not lost. A second `SOFT_RST` written while the handshake is busy is remembered and run after the first one finishes. The AXI4-Lite slave itself is not reset, so `BVALID`/`BRESP` still completes. While the handshake is busy, `aclk`-side FIFO writes and reads are blocked, and the `pclk` peripheral handshakes are blocked by a synchronized copy of the busy bit so one side cannot move data while the other side is still in reset.
 
 ---
@@ -82,6 +83,10 @@ All results below are from actual tool runs via `./run.sh all`.
 | `tb_async_fifo` | Verilator 5.032 | 726 | 0 | 3,327 | — |
 | `tb_axi4lite_subsystem` | Icarus Verilog 12.0 | 943 | 0 | 6,628 | 24 / 24 bins (100%) |
 | `tb_axi4lite_subsystem` | Verilator 5.032 | 943 | 0 | 6,627 | 24 / 24 bins (100%) |
+| `tb_tx_partial_wstrb` | Icarus Verilog 12.0 | 51 | 0 | — | — |
+| `tb_tx_partial_wstrb` | Verilator 5.032 | 51 | 0 | — | — |
+
+`tb/tb_tx_partial_wstrb.sv` writes `TX_DATA` with `WSTRB` = `4'b0001`, `4'b0011`, `4'b1100`, `4'b1110` and `4'b0000`, first while the TX FIFO is empty and again while it is full with `TX_OVERFLOW` cleared. Every partial write must return `SLVERR`, leave `FIFO_LEVEL` unchanged, and leave `TX_OVERFLOW` unchanged. A full-word write must still return `OKAY` and push one word, and a full-word write into the full FIFO must still set `TX_OVERFLOW`.
 
 Clock ratios verified in randomized traffic:
 - Fast-to-slow: `100 MHz aclk` / `~37 MHz pclk`
@@ -100,7 +105,7 @@ Functional coverage bins hit (`24/24`):
 
 - **Verilator Lint (`verilator --lint-only -Wall`):** 0 warnings, 0 errors across all 4 RTL files.
 - **Yosys 0.70 (`synth -top axi4lite_async_fifo_top`), after the soft-reset handshake:**
-  - Total cells: **2,863**
+  - Total cells: **2,872** (2,863 before the `TX_DATA` full-word `WSTRB` check)
   - Total flip-flops: **1,243** (1,024 `$_DFFE_PP_` for the two 16x32 FIFO arrays + 219 control/pointer/sync/CSR FFs)
   - Inferred latches (`$dlatch`): **0**
   - Full synthesis report saved in [`results/yosys_stat.txt`](results/yosys_stat.txt).
@@ -129,17 +134,17 @@ The two existing testbenches are unchanged. A separate verification layer lives 
 
 | Seed | Passed | Failed | Coverage | Assertion groups |
 | ---- | ------ | ------ | -------- | ---------------- |
-| 1 | 2267 | 0 | 38 / 38 | 13 / 13 |
-| 2 | 2288 | 0 | 38 / 38 | 13 / 13 |
-| 3 | 2260 | 0 | 38 / 38 | 13 / 13 |
-| 4 | 2296 | 0 | 38 / 38 | 13 / 13 |
-| 5 | 2257 | 0 | 38 / 38 | 13 / 13 |
-| 6 | 2283 | 0 | 38 / 38 | 13 / 13 |
-| 7 | 2248 | 0 | 38 / 38 | 13 / 13 |
-| 8 | 2219 | 0 | 38 / 38 | 13 / 13 |
-| 9 | 2259 | 0 | 38 / 38 | 13 / 13 |
-| 10 | 2299 | 0 | 38 / 38 | 13 / 13 |
-| **Total** | **22676** | **0** | **10 / 10 seeds** | **13 / 13** |
+| 1 | 2189 | 0 | 39 / 39 | 13 / 13 |
+| 2 | 2212 | 0 | 39 / 39 | 13 / 13 |
+| 3 | 2233 | 0 | 39 / 39 | 13 / 13 |
+| 4 | 2258 | 0 | 39 / 39 | 13 / 13 |
+| 5 | 2254 | 0 | 39 / 39 | 13 / 13 |
+| 6 | 2201 | 0 | 39 / 39 | 13 / 13 |
+| 7 | 2229 | 0 | 39 / 39 | 13 / 13 |
+| 8 | 2197 | 0 | 39 / 39 | 13 / 13 |
+| 9 | 2229 | 0 | 39 / 39 | 13 / 13 |
+| 10 | 2224 | 0 | 39 / 39 | 13 / 13 |
+| **Total** | **22226** | **0** | **10 / 10 seeds** | **13 / 13** |
 
 Assertion hit counts from seed 1 (cycles in which that check was exercised):
 
@@ -151,13 +156,13 @@ Assertion hit counts from seed 1 (cycles in which that check was exercised):
 | AR stall | 4 |
 | R stall | 1419 |
 | Reset entries | 1 |
-| BRESP legal | 3185 |
-| RRESP legal | 2012 |
-| TX full | 3310 |
-| TX empty | 3451 |
-| RX full | 13358 |
-| RX empty | 2747 |
-| Known outputs | 15039 |
+| BRESP legal | 3189 |
+| RRESP legal | 2014 |
+| TX full | 630 |
+| TX empty | 16690 |
+| RX full | 148 |
+| RX empty | 5811 |
+| Known outputs | 15042 |
 
 Directed corner cases, each with its own coverage bin:
 
@@ -167,13 +172,16 @@ Directed corner cases, each with its own coverage bin:
 - TX fill `DEPTH-1 -> DEPTH -> DEPTH-1 -> DEPTH`.
 - Simultaneous TX write and peripheral pop at full, and a write into an empty TX FIFO with the peripheral already ready to pop.
 - Pointer wraparound across `2*DEPTH` and `4*DEPTH` transfers.
+- Partial `WSTRB` writes to `TX_DATA`, both while the TX FIFO is full and during random traffic. They must return `SLVERR`, must not push, and must not set `TX_OVERFLOW`. This has its own coverage bin, `tx_partial_wr`.
+
+The scoreboard and the expected `BRESP` now treat a `TX_DATA` write with `WSTRB != 4'b1111` as rejected: `SLVERR`, no push into the TX model, and no overflow. Before this update the scoreboard still expected `OKAY` and a push, so `./run.sh sv` failed on every seed.
 
 Negative runs confirm the checker is live:
 
 - `+fault_aw_addr` changes `AWADDR` while `AWVALID` waits for `AWREADY`. The run stops on `a_awaddr_stable`.
 - `+fault_w_drop` drops `WVALID` while `WVALID` waits for `WREADY`. The run stops on `a_wvalid_stable`.
 
-Functional coverage is now **38 / 38** bins: the previous 28 bins, plus soft reset at 8:1, soft reset at 1:7, soft reset with the FIFOs full, back-to-back soft reset, soft reset during a stalled read, `DEPTH-1`/`DEPTH` oscillation, simultaneous access at full, simultaneous access at empty, wrap across `2*DEPTH`, and wrap across `4*DEPTH`.
+Functional coverage is now **39 / 39** bins: the previous 28 bins, plus soft reset at 8:1, soft reset at 1:7, soft reset with the FIFOs full, back-to-back soft reset, soft reset during a stalled read, `DEPTH-1`/`DEPTH` oscillation, simultaneous access at full, simultaneous access at empty, wrap across `2*DEPTH`, wrap across `4*DEPTH`, and partial `WSTRB` rejection on `TX_DATA`.
 
 Lint:
 
@@ -186,7 +194,7 @@ Lint:
 ./run.sh sv    # Verilator 5.055: seeds 1..10 of the SVA + constrained-random testbench, plus two negative checks
 ```
 
-Terminal output of `./run.sh sv`: 10/10 seeds passed, 22676 checks passed and 0 failed, 13/13 assertion groups exercised, 38/38 coverage bins including the reset and FIFO boundary cases, and both injected protocol violations caught.
+Terminal output of `./run.sh sv`: 10/10 seeds passed, 22226 checks passed and 0 failed, 13/13 assertion groups exercised, 39/39 coverage bins including the reset and FIFO boundary cases, and both injected protocol violations caught.
 
 ![Terminal output of ./run.sh sv](docs/images/sv_random_terminal.png)
 
@@ -200,7 +208,7 @@ GTKWave capture of `results/axi4lite_sv_random.vcd` during randomized traffic. `
 ```bash
 ./run.sh all     # Run Verilator lint, Icarus & Verilator tests, and Yosys synthesis
 ./run.sh lint    # Verilator --lint-only -Wall
-./run.sh test    # Both testbenches (generates results/axi4lite_cdc.vcd)
+./run.sh test    # tb_async_fifo, tb_axi4lite_subsystem and tb_tx_partial_wstrb (generates results/axi4lite_cdc.vcd)
 ./run.sh sv      # SystemVerilog SVA checker, constrained-random multi-seed regression
 ./run.sh synth   # Yosys synthesis + zero-latch check
 ```
