@@ -1,6 +1,7 @@
 # run.ps1
 # Windows PowerShell runner for Icarus Verilog 12.0 (iverilog / vvp)
-# Usage: .un.ps1 test
+# Usage: .
+un.ps1 test
 
 param(
     [string]$Command = "test"
@@ -42,13 +43,20 @@ function Invoke-Tests {
     & vvp sim/tb_axi4lite_subsystem.vvp
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    Write-Host "=== [TEST] Icarus Verilog: tb_tx_partial_wstrb ==="
+    & iverilog -g2012 -Wall -o sim/tb_tx_partial_wstrb.vvp @RtlFiles tb/tb_tx_partial_wstrb.sv
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & vvp sim/tb_tx_partial_wstrb.vvp
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     Write-Host "All Icarus Verilog tests passed. VCD written to results/axi4lite_cdc.vcd"
 }
 
 switch ($Command.ToLower()) {
     "test" { Invoke-Tests }
     default {
-        Write-Host "Usage: .un.ps1 test"
+        Write-Host "Usage: .
+un.ps1 test"
         exit 1
     }
 }
