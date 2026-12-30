@@ -307,11 +307,14 @@ module tb_axi4lite_sv_random;
                             m_int_en <= dut.reg_wr_data[3:0];
                     end
                     ADDR_TX_DATA: begin
-                        if (dut.tx_wfull || dut.soft_rst_active)
-                            m_tx_ovf <= 1'b1;
-                        else begin
-                            tx_q.push_back(dut.reg_wr_data);
-                            tx_accepted++;
+                        // Partial WSTRB writes are rejected: no push and no overflow.
+                        if (dut.reg_wr_strb == 4'hF) begin
+                            if (dut.tx_wfull || dut.soft_rst_active)
+                                m_tx_ovf <= 1'b1;
+                            else begin
+                                tx_q.push_back(dut.reg_wr_data);
+                                tx_accepted++;
+                            end
                         end
                     end
                     ADDR_SCRATCH: begin
@@ -386,6 +389,7 @@ module tb_axi4lite_sv_random;
     int cov_simul_empty = 0;
     int cov_wrap_2x = 0;
     int cov_wrap_4x = 0;
+    int cov_tx_partial_wr = 0;
     int tx_wrap_count = 0;
     int rx_wrap_count = 0;
 
@@ -688,7 +692,8 @@ module tb_axi4lite_sv_random;
                             ADDR_CTRL, ADDR_STATUS, ADDR_INT_EN, ADDR_SCRATCH:
                                 exp = RESP_OKAY;
                             ADDR_TX_DATA:
-                                exp = (dut.tx_wfull || dut.soft_rst_active) ? RESP_SLVERR : RESP_OKAY;
+                                exp = (strb != 4'hF || dut.tx_wfull || dut.soft_rst_active) ?
+                                      RESP_SLVERR : RESP_OKAY;
                             default:
                                 exp = RESP_SLVERR;
                         endcase
@@ -705,7 +710,10 @@ module tb_axi4lite_sv_random;
                 cov_unmap_wr++;
             else if (addr != ADDR_TX_DATA)
                 cov_ro_wo++;
-            if (addr == ADDR_TX_DATA) cov_tx_ovf++;
+            if (addr == ADDR_TX_DATA && strb != 4'hF)
+                cov_tx_partial_wr++;
+            else if (addr == ADDR_TX_DATA)
+                cov_tx_ovf++;
         end
         if (addr == ADDR_STATUS && strb[0] && (data[4] || data[5]) &&
             (ovf_before || m_rx_udf || 1'b1))
@@ -877,6 +885,14 @@ module tb_axi4lite_sv_random;
         for (i = 0; i < FIFO_DEPTH; i++)
             do_write(ADDR_TX_DATA, 32'hA000_0000 + i, 4'hF, i % 3, 2, i % 3, 1'b0);
         do_write(ADDR_TX_DATA, 32'hDEAD_0001, 4'hF, 0, 1, 2, 1'b1); // overflow
+
+        // Partial WSTRB writes to TX_DATA must return SLVERR and must not
+        // push a word or set TX_OVERFLOW, even while the TX FIFO is full.
+        $display("--- directed: partial WSTRB writes to TX_DATA ---");
+        do_write(ADDR_TX_DATA, 32'hCAFE_0001, 4'h1, 0, 1, 0, 1'b0);
+        do_write(ADDR_TX_DATA, 32'hCAFE_0003, 4'h3, 1, 1, 0, 1'b0);
+        do_write(ADDR_TX_DATA, 32'hCAFE_0000, 4'h0, 2, 1, 0, 1'b0);
+        do_read(ADDR_STATUS, 0);
         do_read(ADDR_STATUS, 1);
 
         for (i = 0; i < FIFO_DEPTH; i++)
@@ -928,6 +944,12 @@ module tb_axi4lite_sv_random;
         do_write(ADDR_STATUS, 32'h10, 4'h1, 0, 1, 0, 1'b0); // W1C TX_OVERFLOW
         wait_settle();
         check(irq === 1'b0, "irq should clear after W1C of TX_OVERFLOW");
+
+        // TX FIFO is still full here. A partial write is rejected, but it must
+        // not set TX_OVERFLOW again and must not push another word.
+        do_write(ADDR_TX_DATA, 32'hCAFE_000E, 4'hE, 0, 1, 0, 1'b0);
+        do_read(ADDR_STATUS, 0);
+        check(dut.tx_overflow === 1'b0, "partial TX_DATA write while full must not set TX_OVERFLOW");
         cov_w1c++;
 
         // Underflow interrupt, then W1C
@@ -1433,8 +1455,9 @@ module tb_axi4lite_sv_random;
                    bin(cov_soft_fast_slow) + bin(cov_soft_slow_fast) + bin(cov_soft_full) +
                    bin(cov_soft_b2b) + bin(cov_soft_stall) + bin(cov_depth_osc) +
                    bin(cov_simul_full) + bin(cov_simul_empty) +
-                   bin(cov_wrap_2x) + bin(cov_wrap_4x);
-        bins_total = 38;
+                   bin(cov_wrap_2x) + bin(cov_wrap_4x) +
+                   bin(cov_tx_partial_wr);
+        bins_total = 39;
 
         sva_live = bin(u_sva.hit_aw_stall) + bin(u_sva.hit_w_stall) + bin(u_sva.hit_b_stall) +
                    bin(u_sva.hit_ar_stall) + bin(u_sva.hit_r_stall) + bin(u_sva.hit_reset) +
@@ -1476,6 +1499,7 @@ module tb_axi4lite_sv_random;
                  cov_soft_fast_slow, cov_soft_slow_fast, cov_soft_full, cov_soft_b2b, cov_soft_stall);
         $display("  boundary   : depth_osc=%0d simul_full=%0d simul_empty=%0d wrap_2x=%0d wrap_4x=%0d",
                  cov_depth_osc, cov_simul_full, cov_simul_empty, cov_wrap_2x, cov_wrap_4x);
+        $display("  TX partial : tx_partial_wr=%0d", cov_tx_partial_wr);
         $display("-----------------------------------------");
         $display("TRAFFIC: %0d writes, %0d reads, TX accepted=%0d popped=%0d, RX pushed=%0d popped=%0d",
                  wr_count, rd_count, tx_accepted, tx_popped, rx_pushed, rx_popped);

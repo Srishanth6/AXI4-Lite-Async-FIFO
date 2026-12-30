@@ -28,6 +28,10 @@ run_test() {
     iverilog -g2012 -Wall -o sim/tb_axi4lite_subsystem.vvp "${RTL_FILES[@]}" tb/tb_axi4lite_subsystem.sv
     vvp sim/tb_axi4lite_subsystem.vvp
 
+    echo "=== [TEST] Icarus Verilog: tb_tx_partial_wstrb ==="
+    iverilog -g2012 -Wall -o sim/tb_tx_partial_wstrb.vvp "${RTL_FILES[@]}" tb/tb_tx_partial_wstrb.sv
+    vvp sim/tb_tx_partial_wstrb.vvp
+
     if command -v verilator >/dev/null 2>&1; then
         echo "=== [TEST] Verilator: tb_async_fifo ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC             --top-module tb_async_fifo -Mdir sim/obj_fifo             rtl/cdc_sync.v rtl/async_fifo.v tb/tb_async_fifo.sv
@@ -36,6 +40,10 @@ run_test() {
         echo "=== [TEST] Verilator: tb_axi4lite_subsystem ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-CASEINCOMPLETE             --top-module tb_axi4lite_subsystem -Mdir sim/obj_subsys             "${RTL_FILES[@]}" tb/tb_axi4lite_subsystem.sv
         ./sim/obj_subsys/Vtb_axi4lite_subsystem
+
+        echo "=== [TEST] Verilator: tb_tx_partial_wstrb ==="
+        verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC --top-module tb_tx_partial_wstrb -Mdir sim/obj_partial             "${RTL_FILES[@]}" tb/tb_tx_partial_wstrb.sv
+        ./sim/obj_partial/Vtb_tx_partial_wstrb
     fi
 }
 
@@ -67,7 +75,7 @@ run_sv() {
     local seeds_passed=0
     local total_passed=0
     local total_failed=0
-    local min_bins=38
+    local min_bins=39
     local min_groups=13
 
     echo
@@ -86,7 +94,7 @@ run_sv() {
         failed_n=${failed_n:-1}
         total_passed=$((total_passed + passed))
         total_failed=$((total_failed + failed_n))
-        if [ "$failed_n" -eq 0 ] && [ "$bins" = "38/38" ] && [ "$groups" = "13/13" ] && grep -q "SUMMARY" "$log"; then
+        if [ "$failed_n" -eq 0 ] && [ "$bins" = "39/39" ] && [ "$groups" = "13/13" ] && grep -q "SUMMARY" "$log"; then
             seeds_passed=$((seeds_passed + 1))
             printf "  seed %-3s PASS  %5s passed, %s failed, coverage %s, assertions %s\n" "$seed" "$passed" "$failed_n" "$bins" "$groups"
         else
