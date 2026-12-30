@@ -219,10 +219,12 @@ module axi4lite_async_fifo_top #(
     wire [FIFO_ADDR_WIDTH:0] rx_wlevel_unused;
     /* verilator lint_on UNUSEDSIGNAL */
 
-    // TX_DATA is a word-wide FIFO port: reject byte/halfword writes before push. 
-    wire tx_partial_write = (reg_wr_addr == ADDR_TX_DATA) && (reg_wr_strb != { (DATA_WIDTH/8){1'b1} }); 
-    assign tx_winc = reg_wr_en && (reg_wr_addr == ADDR_TX_DATA) && 
-                     (reg_wr_strb == { (DATA_WIDTH/8){1'b1} }) && 
+    // TX_DATA is a word-wide FIFO port, so a write with any WSTRB bit clear
+    // is rejected with SLVERR before it can push a word.
+    wire tx_partial_write = (reg_wr_addr == ADDR_TX_DATA) &&
+                            (reg_wr_strb != {(DATA_WIDTH/8){1'b1}});
+    assign tx_winc = reg_wr_en && (reg_wr_addr == ADDR_TX_DATA) &&
+                     (reg_wr_strb == {(DATA_WIDTH/8){1'b1}}) &&
                      !tx_wfull && !soft_rst_active;
     assign rx_rinc = reg_rd_en && (reg_rd_addr == ADDR_RX_DATA) && !rx_rempty && !soft_rst_active;
 
@@ -359,7 +361,9 @@ module axi4lite_async_fifo_top #(
                     end
 
                     ADDR_TX_DATA: begin
-                        if (tx_wfull || soft_rst_active)
+                        // A rejected partial write leaves the overflow flag alone,
+                        // even when the TX FIFO is full or a soft reset is busy.
+                        if (!tx_partial_write && (tx_wfull || soft_rst_active))
                             tx_overflow <= 1'b1;
                     end
 
