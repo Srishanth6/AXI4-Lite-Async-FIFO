@@ -61,6 +61,12 @@ function Invoke-Tests {
     & vvp sim/tb_domain_reset.vvp
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    Write-Host "=== [TEST] Icarus Verilog: tb_enable_tx_valid ==="
+    & iverilog -g2012 -Wall -o sim/tb_enable_tx_valid.vvp @RtlFiles tb/tb_enable_tx_valid.sv
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & vvp sim/tb_enable_tx_valid.vvp
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     Write-Host "All Icarus Verilog tests passed. VCD written to results/axi4lite_cdc.vcd"
 }
 

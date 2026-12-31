@@ -236,7 +236,23 @@ module axi4lite_async_fifo_top #(
                      !tx_wfull && !soft_rst_active;
     assign rx_rinc = reg_rd_en && (reg_rd_addr == ADDR_RX_DATA) && !rx_rempty && !soft_rst_active;
 
-    assign tx_valid = enable_pclk && !tx_rempty && !soft_busy_pclk;
+    // Once a word is offered on tx_valid, keep it there until the peripheral
+    // accepts it, even if ENABLE is cleared in the meantime. ENABLE only stops
+    // the next word from being offered. A reset or soft reset clears the hold.
+    reg tx_pending;
+
+    always @(posedge pclk or negedge fifo_pclk_rst_n) begin
+        if (!fifo_pclk_rst_n)
+            tx_pending <= 1'b0;
+        else if (soft_busy_pclk)
+            tx_pending <= 1'b0;
+        else if (tx_valid && tx_ready)
+            tx_pending <= 1'b0;
+        else if (tx_valid)
+            tx_pending <= 1'b1;
+    end
+
+    assign tx_valid = !tx_rempty && !soft_busy_pclk && (enable_pclk || tx_pending);
     assign tx_rinc  = tx_valid && tx_ready;
 
     assign rx_ready = enable_pclk && !rx_wfull && !soft_busy_pclk;

@@ -40,6 +40,10 @@ run_test() {
     iverilog -g2012 -Wall -o sim/tb_domain_reset.vvp "${RTL_FILES[@]}" tb/tb_domain_reset.sv
     vvp sim/tb_domain_reset.vvp
 
+    echo "=== [TEST] Icarus Verilog: tb_enable_tx_valid ==="
+    iverilog -g2012 -Wall -o sim/tb_enable_tx_valid.vvp "${RTL_FILES[@]}" tb/tb_enable_tx_valid.sv
+    vvp sim/tb_enable_tx_valid.vvp
+
     if command -v verilator >/dev/null 2>&1; then
         echo "=== [TEST] Verilator: tb_async_fifo ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC             --top-module tb_async_fifo -Mdir sim/obj_fifo             rtl/cdc_sync.v rtl/async_fifo.v tb/tb_async_fifo.sv
@@ -60,6 +64,10 @@ run_test() {
         echo "=== [TEST] Verilator: tb_domain_reset ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC --top-module tb_domain_reset -Mdir sim/obj_dr             "${RTL_FILES[@]}" tb/tb_domain_reset.sv
         ./sim/obj_dr/Vtb_domain_reset
+
+        echo "=== [TEST] Verilator: tb_enable_tx_valid ==="
+        verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC --top-module tb_enable_tx_valid -Mdir sim/obj_en             "${RTL_FILES[@]}" tb/tb_enable_tx_valid.sv
+        ./sim/obj_en/Vtb_enable_tx_valid
     fi
 }
 
