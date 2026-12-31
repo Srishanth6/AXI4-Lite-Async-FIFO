@@ -67,8 +67,8 @@ All registers are 32-bit word-aligned byte offsets in the `aclk` domain. Unmappe
   4. `pclk` sees the request drop, releases its FIFO reset, and drops the acknowledge.
   5. `aclk` sees the acknowledge return low and only then releases its FIFO reset and clears the busy bit.
 - **Gray-pointer timing constraints:** [`constraints/gray_pointer_cdc.xdc`](constraints/gray_pointer_cdc.xdc) is a Vivado XDC fragment for the four Gray-pointer crossings (`u_tx_fifo` and `u_rx_fifo`, `wgray` into `u_sync_w2r` and `rgray` into `u_sync_r2w`). It applies `set_max_delay -datapath_only` and `set_bus_skew` from each source Gray-pointer register to the first synchronizer stage, bounded by 80% of the receiving clock period, instead of a broad asynchronous clock-group false path. It expects the clocks to be created as `aclk` and `pclk`, and it stops with an error if a pin pattern matches nothing. It has not been run through Vivado in this repository.
-- **Reset in one clock domain:** a reset on `aresetn` or on `presetn` resets both sides of both FIFOs. The combined reset `aresetn & presetn` asserts asynchronously, and each domain releases it through its own reset synchronizer. Before this, resetting only one domain left the pointers out of step, and words that were already read could come out again.
-- **After a soft reset:** `CTRL[1]` reads back 0 as soon as the handshake finishes, but the `aclk` reset synchronizer releases the FIFO up to two `aclk` cycles later. Accesses in that gap are blocked and rejected with `SLVERR`, the same as accesses while the soft reset is busy.
+- **Reset in one clock domain:** a reset on `aresetn` or on `presetn` resets both sides of both FIFOs. The combined reset `aresetn & presetn` asserts asynchronously, and each domain releases it through its own reset synchronizer. Before this, resetting only one domain left the pointers out of step, and words that were already read could come out again. A reset in either domain therefore clears both FIFOs, so any queued data is lost even if only one side was reset. That is intentional: the old behaviour could replay words that had already been read, or offer uninitialized words, which is worse than losing data that the reset side can no longer trust.
+- **After a soft reset:** `CTRL[1]` reads back 0 as soon as the handshake finishes, but the `aclk` reset synchronizer releases the FIFO up to two `aclk` cycles later. Accesses in that gap are blocked and rejected with `SLVERR`, the same as accesses while the soft reset is busy. A `TX_DATA` write rejected because the FIFO is held in reset does not set `TX_OVERFLOW`, because the FIFO is not full. A full-word write into a full TX FIFO still sets `TX_OVERFLOW`.
 - **`ENABLE` and `tx_valid`:** once a word is offered on `tx_valid`, it stays offered until `tx_ready` accepts it, even if `ENABLE` is cleared. `ENABLE` only stops the next word from being offered. A soft reset still clears a pending word.
 - The handshake synchronizers are reset only by `aresetn` / `presetn`, not by the soft reset, so the request and acknowledge levels are not lost. A second `SOFT_RST` written while the handshake is busy is remembered and run after the first one finishes. The AXI4-Lite slave itself is not reset, so `BVALID`/`BRESP` still completes. While the handshake is busy, `aclk`-side FIFO writes and reads are blocked, and the `pclk` peripheral handshakes are blocked by a synchronized copy of the busy bit so one side cannot move data while the other side is still in reset.
 
@@ -88,8 +88,8 @@ All results below are from actual tool runs via `./run.sh all`.
 | `tb_axi4lite_subsystem` | Verilator 5.032 | 943 | 0 | 6,627 | 24 / 24 bins (100%) |
 | `tb_tx_partial_wstrb` | Icarus Verilog 12.0 | 51 | 0 | — | — |
 | `tb_tx_partial_wstrb` | Verilator 5.032 | 51 | 0 | — | — |
-| `tb_soft_reset_gap` | Icarus Verilog 12.0 | 13 | 0 | — | — |
-| `tb_soft_reset_gap` | Verilator 5.032 | 13 | 0 | — | — |
+| `tb_soft_reset_gap` | Icarus Verilog 12.0 | 21 | 0 | — | — |
+| `tb_soft_reset_gap` | Verilator 5.032 | 21 | 0 | — | — |
 | `tb_domain_reset` | Icarus Verilog 12.0 | 15 | 0 | — | — |
 | `tb_domain_reset` | Verilator 5.032 | 15 | 0 | — | — |
 | `tb_enable_tx_valid` | Icarus Verilog 12.0 | 65 | 0 | — | — |
@@ -120,7 +120,7 @@ Functional coverage bins hit (`24/24`):
 
 - **Verilator Lint (`verilator --lint-only -Wall`):** 0 warnings, 0 errors across all 4 RTL files.
 - **Yosys 0.70 (`synth -top axi4lite_async_fifo_top`), after the soft-reset handshake:**
-  - Total cells: **2,880** (2,872 before the soft-reset gap, single-domain reset and `ENABLE` fixes)
+  - Total cells: **2,881** (2,880 before the `TX_OVERFLOW` reset fix)
   - Total flip-flops: **1,244** (1,024 `$_DFFE_PP_` for the two 16x32 FIFO arrays + 220 control/pointer/sync/CSR FFs, including the new `tx_pending` flop)
   - Inferred latches (`$dlatch`): **0**
   - Full synthesis report saved in [`results/yosys_stat.txt`](results/yosys_stat.txt).

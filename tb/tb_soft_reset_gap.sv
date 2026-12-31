@@ -2,7 +2,9 @@
 // Self-checking test for TX_DATA / RX_DATA accesses right after a soft reset.
 // soft_busy drops a couple of aclk cycles before the reset synchronizer releases
 // the aclk side of the FIFOs. A TX_DATA write in that gap must not be lost
-// silently: it is either stored, or rejected with SLVERR and TX_OVERFLOW set.
+// silently: it is either stored, or rejected with SLVERR. A rejected write in
+// that gap must not set TX_OVERFLOW, because the FIFO is not full. A real overflow
+// must still set TX_OVERFLOW.
 // The same is checked for an RX_DATA read that would pop a word.
 
 `timescale 1ns / 1ps
@@ -226,11 +228,12 @@ module tb_soft_reset_gap;
                 check(rd[4:0] === 5'd1, "TX_DATA write returned OKAY but the word was not stored");
                 if (k == 0) gap_stored = gap_stored + 1;
             end else begin
-                // Rejected: nothing stored, and TX_OVERFLOW must say a word was lost.
+                // Rejected: nothing stored, and TX_OVERFLOW must stay clear because
+                // the FIFO was not full.
                 check(wresp === RESP_SLVERR, "rejected TX_DATA write should return SLVERR");
                 check(rd[4:0] === 5'd0, "rejected TX_DATA write should not change the level");
                 axi_read(ADDR_STATUS, rd, rresp);
-                check(rd[4] === 1'b1, "rejected TX_DATA write should set TX_OVERFLOW");
+                check(rd[4] === 1'b0, "TX_DATA write rejected in the reset gap must not set TX_OVERFLOW");
                 gap_rejected = gap_rejected + 1;
             end
         end
@@ -244,6 +247,40 @@ module tb_soft_reset_gap;
         repeat (4) @(posedge aclk);
         axi_read(ADDR_FIFO_LEVEL, rd, rresp);
         check(wresp === RESP_OKAY && rd[4:0] === 5'd1, "normal TX_DATA write after soft reset should be stored");
+
+        // A write while the soft reset is still busy is also rejected by reset,
+        // and must not set TX_OVERFLOW.
+        reset_all();
+        axi_write(ADDR_CTRL, 32'h0000_0003, wresp);
+        axi_write(ADDR_TX_DATA, 32'h55AA_0001, wresp);
+        axi_read(ADDR_STATUS, rd, rresp);
+        check(wresp === RESP_SLVERR, "TX_DATA write while soft reset is busy should return SLVERR");
+        check(rd[4] === 1'b0, "TX_DATA write while soft reset is busy must not set TX_OVERFLOW");
+
+        // A write while only presetn is low holds both FIFO sides in reset.
+        reset_all();
+        presetn = 1'b0;
+        repeat (4) @(posedge aclk);
+        axi_write(ADDR_TX_DATA, 32'h55AA_0002, wresp);
+        axi_read(ADDR_STATUS, rd, rresp);
+        check(wresp === RESP_SLVERR, "TX_DATA write while presetn is low should return SLVERR");
+        check(rd[4] === 1'b0, "TX_DATA write while presetn is low must not set TX_OVERFLOW");
+        presetn = 1'b1;
+        repeat (6) @(posedge aclk);
+
+        // Real overflow: fill the TX FIFO, then one more full-word write.
+        reset_all();
+        axi_write(ADDR_CTRL, 32'h0000_0001, wresp); // ENABLE=1, no soft reset
+        tx_ready = 1'b0;
+        for (k = 0; k < 16; k = k + 1)
+            axi_write(ADDR_TX_DATA, 32'hA000_0000 + k, wresp);
+        axi_read(ADDR_STATUS, rd, rresp);
+        check(rd[0] === 1'b1, "TX FIFO should be full after 16 writes");
+        check(rd[4] === 1'b0, "TX_OVERFLOW should be clear before the overflow write");
+        axi_write(ADDR_TX_DATA, 32'hBEEF_0000, wresp);
+        axi_read(ADDR_STATUS, rd, rresp);
+        check(wresp === RESP_SLVERR, "TX_DATA write into a full FIFO should return SLVERR");
+        check(rd[4] === 1'b1, "TX_DATA write into a full FIFO must set TX_OVERFLOW");
 
         // ---- RX_DATA read in the same gap ----
         // Put a word in the RX FIFO, soft reset (which empties it), then push a

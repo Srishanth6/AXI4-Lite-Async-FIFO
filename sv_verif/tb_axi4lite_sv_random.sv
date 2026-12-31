@@ -309,9 +309,11 @@ module tb_axi4lite_sv_random;
                     ADDR_TX_DATA: begin
                         // Partial WSTRB writes are rejected: no push and no overflow.
                         if (dut.reg_wr_strb == 4'hF) begin
-                            if (dut.tx_wfull || dut.soft_rst_active)
+                            // A full FIFO sets TX_OVERFLOW. A write rejected by reset
+                            // is not stored and does not set TX_OVERFLOW.
+                            if (dut.tx_wfull && !dut.soft_rst_active)
                                 m_tx_ovf <= 1'b1;
-                            else begin
+                            else if (!dut.tx_wfull && !dut.soft_rst_active) begin
                                 tx_q.push_back(dut.reg_wr_data);
                                 tx_accepted++;
                             end

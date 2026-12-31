@@ -17,22 +17,22 @@
 
         +----------Local Count, excluding submodules.
         | 
-      363 wires
-      671 wire bits
+      364 wires
+      672 wire bits
        76 public wires
       383 public wire bits
        28 ports
       171 port bits
-      384 cells
-       18   $_ANDNOT_
-      148   $_AND_
+      385 cells
+       17   $_ANDNOT_
+      149   $_AND_
        42   $_DFFE_PN0P_
         1   $_DFFE_PN1P_
         3   $_DFF_PN0_
         1   $_MUX_
-       61   $_NAND_
-       36   $_NOR_
-        8   $_NOT_
+       62   $_NAND_
+       35   $_NOR_
+        9   $_NOT_
         9   $_ORNOT_
        56   $_OR_
         1   $_XOR_
@@ -117,7 +117,7 @@
 
         +----------Count including submodules.
         | 
-     2880 axi4lite_async_fifo_top
+     2881 axi4lite_async_fifo_top
      1149 $paramod$20e56080ec181dbbbeb5e96c6443f519667f1b2d\async_fifo
        10   $paramod$2d1f5da734bda88c85121ae0bcafa174ce0747b6\cdc_sync
         2 $paramod$3a60f47c0d38c845717b76847acd7e2fa5ab0dff\cdc_sync
@@ -126,8 +126,8 @@
 
         +----------Count including submodules.
         | 
-     1680 wires
-     3668 wire bits
+     1681 wires
+     3669 wire bits
       272 public wires
      2259 public wire bits
       118 ports
@@ -135,18 +135,18 @@
         - memories
         - memory bits
         - processes
-     2880 cells
-       43   $_ANDNOT_
-      241   $_AND_
+     2881 cells
+       42   $_ANDNOT_
+      242   $_AND_
       124   $_DFFE_PN0P_
         1   $_DFFE_PN1P_
      1024   $_DFFE_PP_
        93   $_DFF_PN0_
         2   $_DFF_PN1_
      1007   $_MUX_
-       81   $_NAND_
-       56   $_NOR_
-       24   $_NOT_
+       82   $_NAND_
+       55   $_NOR_
+       25   $_NOT_
        21   $_ORNOT_
        74   $_OR_
        74   $_XNOR_
@@ -158,6 +158,6 @@
         2   $paramod\rst_sync\STAGES=s32'00000000000000000000000000000010
 
 Warnings: 1 unique messages, 3 total
-End of script. Logfile hash: 8f998deffc, time: 0.27s, user: 0.19s, system: 0.02s, MEM: 28.30 MB peak
+End of script. Logfile hash: 10deb21ada, time: 0.28s, user: 0.21s, system: 0.02s, MEM: 28.39 MB peak
 Yosys 0.70+368 (git sha1 7cf88aca6, Release, Clang /usr/bin/clang++ 21.1.8)
-Time spent: 72% 1x abc (0 sec), 6% 21x opt_clean (0 sec), ...
+Time spent: 73% 1x abc (0 sec), 6% 21x opt_clean (0 sec), ...

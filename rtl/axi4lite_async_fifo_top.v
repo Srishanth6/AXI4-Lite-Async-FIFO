@@ -386,9 +386,10 @@ module axi4lite_async_fifo_top #(
                     end
 
                     ADDR_TX_DATA: begin
-                        // A rejected partial write leaves the overflow flag alone,
-                        // even when the TX FIFO is full or a soft reset is busy.
-                        if (!tx_partial_write && (tx_wfull || soft_rst_active))
+                        // A rejected partial write leaves the overflow flag alone.
+                        // A write rejected because the FIFO is held in reset is not
+                        // an overflow either: the FIFO is not full.
+                        if (!tx_partial_write && tx_wfull && !soft_rst_active)
                             tx_overflow <= 1'b1;
                     end
 
