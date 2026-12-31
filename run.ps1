@@ -55,6 +55,12 @@ function Invoke-Tests {
     & vvp sim/tb_soft_reset_gap.vvp
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    Write-Host "=== [TEST] Icarus Verilog: tb_domain_reset ==="
+    & iverilog -g2012 -Wall -o sim/tb_domain_reset.vvp @RtlFiles tb/tb_domain_reset.sv
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & vvp sim/tb_domain_reset.vvp
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     Write-Host "All Icarus Verilog tests passed. VCD written to results/axi4lite_cdc.vcd"
 }
 

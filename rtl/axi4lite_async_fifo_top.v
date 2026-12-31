@@ -172,9 +172,15 @@ module axi4lite_async_fifo_top #(
     // local acknowledge has dropped after the request is released.
     assign pclk_soft_rst = soft_req_sync | soft_ack_lvl;
 
+    // A reset in either clock domain resets both sides of both FIFOs. Resetting
+    // only one side would leave the pointers out of step, and old words would
+    // show up again. The combined reset asserts asynchronously and each domain
+    // releases it through its own reset synchronizer.
+    wire fifo_domain_arst_n = aresetn & presetn;
+
     // Synchronized resets for both clock domains (async-assert, sync-deassert)
-    wire fifo_aclk_arst_n = aresetn & ~soft_busy;
-    wire fifo_pclk_arst_n = presetn & ~pclk_soft_rst;
+    wire fifo_aclk_arst_n = fifo_domain_arst_n & ~soft_busy;
+    wire fifo_pclk_arst_n = fifo_domain_arst_n & ~pclk_soft_rst;
     wire fifo_aclk_rst_n;
     wire fifo_pclk_rst_n;
 

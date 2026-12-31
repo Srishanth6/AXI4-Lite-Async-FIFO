@@ -36,6 +36,10 @@ run_test() {
     iverilog -g2012 -Wall -o sim/tb_soft_reset_gap.vvp "${RTL_FILES[@]}" tb/tb_soft_reset_gap.sv
     vvp sim/tb_soft_reset_gap.vvp
 
+    echo "=== [TEST] Icarus Verilog: tb_domain_reset ==="
+    iverilog -g2012 -Wall -o sim/tb_domain_reset.vvp "${RTL_FILES[@]}" tb/tb_domain_reset.sv
+    vvp sim/tb_domain_reset.vvp
+
     if command -v verilator >/dev/null 2>&1; then
         echo "=== [TEST] Verilator: tb_async_fifo ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC             --top-module tb_async_fifo -Mdir sim/obj_fifo             rtl/cdc_sync.v rtl/async_fifo.v tb/tb_async_fifo.sv
@@ -52,6 +56,10 @@ run_test() {
         echo "=== [TEST] Verilator: tb_soft_reset_gap ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC --top-module tb_soft_reset_gap -Mdir sim/obj_gap             "${RTL_FILES[@]}" tb/tb_soft_reset_gap.sv
         ./sim/obj_gap/Vtb_soft_reset_gap
+
+        echo "=== [TEST] Verilator: tb_domain_reset ==="
+        verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC --top-module tb_domain_reset -Mdir sim/obj_dr             "${RTL_FILES[@]}" tb/tb_domain_reset.sv
+        ./sim/obj_dr/Vtb_domain_reset
     fi
 }
 
