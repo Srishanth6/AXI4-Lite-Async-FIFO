@@ -49,6 +49,12 @@ function Invoke-Tests {
     & vvp sim/tb_tx_partial_wstrb.vvp
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    Write-Host "=== [TEST] Icarus Verilog: tb_soft_reset_gap ==="
+    & iverilog -g2012 -Wall -o sim/tb_soft_reset_gap.vvp @RtlFiles tb/tb_soft_reset_gap.sv
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & vvp sim/tb_soft_reset_gap.vvp
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     Write-Host "All Icarus Verilog tests passed. VCD written to results/axi4lite_cdc.vcd"
 }
 

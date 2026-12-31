@@ -135,7 +135,9 @@ module axi4lite_async_fifo_top #(
 
     // soft_rst_active stays high in the aclk domain until the level handshake
     // has fully returned, so the request cannot be missed across clock ratios.
-    wire soft_rst_active = soft_busy;
+    // fifo_aclk_rst_n is released two aclk cycles after soft_busy drops (reset
+    // synchronizer), so keep blocking until the aclk FIFO side is really out of reset.
+    wire soft_rst_active = soft_busy | ~fifo_aclk_rst_n;
     wire soft_busy_pclk;
     wire soft_req_pulse = reg_wr_en && (reg_wr_addr == ADDR_CTRL) &&
                           reg_wr_strb[0] && reg_wr_data[1];

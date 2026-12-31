@@ -32,6 +32,10 @@ run_test() {
     iverilog -g2012 -Wall -o sim/tb_tx_partial_wstrb.vvp "${RTL_FILES[@]}" tb/tb_tx_partial_wstrb.sv
     vvp sim/tb_tx_partial_wstrb.vvp
 
+    echo "=== [TEST] Icarus Verilog: tb_soft_reset_gap ==="
+    iverilog -g2012 -Wall -o sim/tb_soft_reset_gap.vvp "${RTL_FILES[@]}" tb/tb_soft_reset_gap.sv
+    vvp sim/tb_soft_reset_gap.vvp
+
     if command -v verilator >/dev/null 2>&1; then
         echo "=== [TEST] Verilator: tb_async_fifo ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC             --top-module tb_async_fifo -Mdir sim/obj_fifo             rtl/cdc_sync.v rtl/async_fifo.v tb/tb_async_fifo.sv
@@ -44,6 +48,10 @@ run_test() {
         echo "=== [TEST] Verilator: tb_tx_partial_wstrb ==="
         verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC --top-module tb_tx_partial_wstrb -Mdir sim/obj_partial             "${RTL_FILES[@]}" tb/tb_tx_partial_wstrb.sv
         ./sim/obj_partial/Vtb_tx_partial_wstrb
+
+        echo "=== [TEST] Verilator: tb_soft_reset_gap ==="
+        verilator --binary --timing -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC --top-module tb_soft_reset_gap -Mdir sim/obj_gap             "${RTL_FILES[@]}" tb/tb_soft_reset_gap.sv
+        ./sim/obj_gap/Vtb_soft_reset_gap
     fi
 }
 
