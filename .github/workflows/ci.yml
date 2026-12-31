@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Lint, simulation and synthesis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog, Verilator and Yosys
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog verilator yosys
+
+      # The SystemVerilog testbench uses lint pragmas that Verilator 5.032 does not know,
+      # so a newer Verilator from a pinned OSS CAD Suite build is used for ./run.sh sv only.
+      - name: Install OSS CAD Suite (newer Verilator for the SV suite)
+        run: |
+          curl -sSL -o oss-cad-suite.tgz https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-11-10/oss-cad-suite-linux-x64-20261110.tgz
+          sudo tar -xzf oss-cad-suite.tgz -C /opt
+
+      - name: Tool versions
+        run: |
+          iverilog -V 2>&1 | head -n 1
+          verilator --version
+          yosys -V
+          /opt/oss-cad-suite/bin/verilator --version
+
+      - name: Lint (Verilator -Wall, 0 warnings)
+        run: ./run.sh lint
+
+      - name: Testbenches (Icarus and Verilator)
+        run: ./run.sh test
+
+      - name: SVA and constrained-random regression (10 seeds)
+        run: PATH=/opt/oss-cad-suite/bin:$PATH ./run.sh sv
+
+      - name: Yosys synthesis and latch check
+        run: ./run.sh synth
